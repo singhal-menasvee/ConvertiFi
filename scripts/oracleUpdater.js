@@ -1,60 +1,62 @@
+// scripts/oracleUpdater.js
 const { ethers } = require("ethers");
 const axios = require("axios");
-const PriceOracleJSON = require("../artifacts/contracts/PriceOracle.sol/PriceOracle.json");
 
-// Connect to Hardhat local node
+// 💡 Local Hardhat RPC
 const provider = new ethers.providers.JsonRpcProvider("http://127.0.0.1:8545");
 
-// Use first Hardhat account
+// Get the first Hardhat account as signer
 async function getWallet() {
   const accounts = await provider.listAccounts();
   return provider.getSigner(accounts[0]);
 }
 
+// 🧠 Replace with your deployed Oracle contract address
+const ORACLE_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
 
-const contractAddress = "0x610178dA211FEF7D417bC0e6FeD39F05609AD788";
+// Oracle ABI
+const ORACLE_ABI = [
+  "function updatePrice(string memory symbol, uint256 price) public",
+  "function getPrice(string memory symbol) public view returns (uint256, uint256)",
+];
 
-async function getContract() {
-  const signer = await getWallet();
-  return new ethers.Contract(contractAddress, PriceOracleJSON.abi, signer);
-}
-
+// 📊 Fetch live prices from CoinGecko
 async function fetchPrices() {
   const url =
     "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,binancecoin,tether,sui&vs_currencies=usd";
-
   const { data } = await axios.get(url);
 
-  const prices = {
+  return {
     BTC: data.bitcoin.usd,
     ETH: data.ethereum.usd,
     BNB: data.binancecoin.usd,
     USDT: data.tether.usd,
     SUI: data.sui.usd,
   };
-
-  console.log("📊 Fetched Prices:", prices);
-  return prices;
 }
 
+// 🔁 Send prices on-chain
 async function updatePrices() {
   try {
-    const oracle = await getContract();
+    const wallet = await getWallet();
+    const oracle = new ethers.Contract(ORACLE_ADDRESS, ORACLE_ABI, wallet);
     const prices = await fetchPrices();
 
+    console.log("📊 Live Prices (USD):", prices);
+
     for (const [symbol, price] of Object.entries(prices)) {
-      const tx = await oracle.updatePrice(symbol, Math.floor(price * 1e8)); // 1e8 precision
+      const tx = await oracle.updatePrice(symbol, Math.floor(price * 1e8)); // Convert to 1e8 precision
       console.log(`⏳ Updating ${symbol}... Tx: ${tx.hash}`);
       await tx.wait();
-      console.log(`✅ Updated ${symbol}: $${price}`);
+      console.log(`✅ ${symbol} updated successfully!`);
     }
 
     console.log("🕒 Next update in 2 minutes...\n");
-  } catch (error) {
-    console.error("❌ Error updating prices:", error);
+  } catch (err) {
+    console.error("❌ Error updating prices:", err.message);
   }
 }
 
-
+// Run immediately, then every 2 minutes
 updatePrices();
 setInterval(updatePrices, 2 * 60 * 1000);
